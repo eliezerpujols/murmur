@@ -11,7 +11,7 @@ final class HistoryPanel: NSObject, NSWindowDelegate {
 
     var isVisible: Bool { panel.isVisible }
 
-    init(store: HistoryStore, onSettings: @escaping () -> Void) {
+    init(store: HistoryStore, shortcuts: ShortcutSettings, onSettings: @escaping () -> Void) {
         panel = KeyPanel(contentRect: NSRect(origin: .zero, size: size),
                          styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
@@ -34,7 +34,7 @@ final class HistoryPanel: NSObject, NSWindowDelegate {
         background.maskImage = Self.roundedMask(radius: 14)
         background.autoresizingMask = [.width, .height]
 
-        let host = NSHostingView(rootView: HistoryView(store: store, onSettings: onSettings))
+        let host = NSHostingView(rootView: HistoryView(store: store, shortcuts: shortcuts, onSettings: onSettings))
         host.frame = background.bounds
         host.autoresizingMask = [.width, .height]
         background.addSubview(host)

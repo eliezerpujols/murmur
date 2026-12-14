@@ -67,6 +67,7 @@ final class HistoryStore: ObservableObject {
 
 struct HistoryView: View {
     @ObservedObject var store: HistoryStore
+    @ObservedObject var shortcuts: ShortcutSettings
     var onSettings: () -> Void
 
     @State private var query = ""
@@ -165,7 +166,7 @@ struct HistoryView: View {
             Image(systemName: "waveform").font(.system(size: 26)).foregroundStyle(.tertiary)
             Text(query.isEmpty ? "Nothing yet" : "No matches").font(.system(size: 13, weight: .medium))
             if query.isEmpty {
-                Text("Hold right ⌥ and talk.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(shortcuts.hint).font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer()
         }

@@ -10,9 +10,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let transcriber = Transcriber()
     private let hotkeys = Hotkeys()
     private let history = HistoryStore()
+    private let shortcuts = ShortcutSettings()
+    private let recorder = ShortcutRecorder()
     private var statusItem: NSStatusItem!
     private var settingsMenu = NSMenu()
-    private lazy var historyPanel = HistoryPanel(store: history) { [weak self] in
+    private lazy var historyPanel = HistoryPanel(store: history, shortcuts: shortcuts) { [weak self] in
         self?.showSettingsFromPanel()
     }
 
@@ -51,12 +53,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                             object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.toggleHistory() }
         }
+        DistributedNotificationCenter.default().addObserver(forName: .init("local.murmur.changeShortcut"),
+                                                            object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recordCombo() }
+        }
 
         hotkeys.onPress = { [weak self] in self?.keyDown() }
         hotkeys.onRelease = { [weak self] in self?.keyUp() }
         hotkeys.onChord = { [weak self] in self?.chord() }
         hotkeys.onEscape = { [weak self] in self?.cancel() }
-        hotkeys.start()
+        hotkeys.holdKey = shortcuts.holdKey
+        if !hotkeys.start(combo: shortcuts.combo) { shortcuts.combo = nil; rebuildMenu() }
+
+        recorder.onOpen = { [weak self] in
+            self?.cancel()
+            self?.hotkeys.paused = true
+            self?.hotkeys.register(nil)   // so the current combo can be pressed and recorded
+        }
+        recorder.onClose = { [weak self] in
+            guard let self else { return }
+            hotkeys.register(shortcuts.combo)
+            hotkeys.paused = false
+        }
+        recorder.onRecord = { [weak self] combo in
+            guard let self, hotkeys.register(combo) else { return false }
+            shortcuts.combo = combo
+            rebuildMenu()
+            return true
+        }
 
         let overlay = self.overlay
         transcriber.onLevel = { level in
@@ -166,8 +190,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func rebuildMenu() {
         let menu = NSMenu()
-        menu.addItem(disabled: "Hold right ⌥ to talk, tap to toggle")
-        menu.addItem(disabled: "⌃⌥Space works too · Esc cancels")
+        menu.addItem(disabled: shortcutSummary)
+        menu.addItem(disabled: "Hold to talk, tap to toggle · Esc cancels")
+        menu.addItem(.separator())
+
+        let shortcutItem = NSMenuItem(title: "Shortcut", action: nil, keyEquivalent: "")
+        shortcutItem.submenu = shortcutMenu()
+        menu.addItem(shortcutItem)
         menu.addItem(.separator())
 
         menu.addItem(disabled: "Clean up transcript with")
@@ -236,6 +265,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { self.showSettingsMenu() }
     }
 
+    private var shortcutSummary: String {
+        let parts = [shortcuts.holdKey == .none ? nil : shortcuts.holdKey.short.capitalizedFirst,
+                     shortcuts.combo?.display].compactMap { $0 }
+        return parts.isEmpty ? "No shortcut set" : "Shortcut: " + parts.joined(separator: " or ")
+    }
+
+    private func shortcutMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(disabled: "Hold-to-talk key")
+        for key in HoldKey.allCases {
+            let item = NSMenuItem(title: key.title, action: #selector(pickHoldKey(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = key.rawValue
+            item.state = key == shortcuts.holdKey ? .on : .off
+            item.indentationLevel = 1
+            // Keep at least one way to start dictation.
+            if key == .none && shortcuts.combo == nil { item.isEnabled = false }
+            menu.addItem(item)
+        }
+        if shortcuts.holdKey == .fn {
+            menu.addItem(disabled: "Set “Press 🌐 key to” to “Do Nothing” in Keyboard settings")
+        }
+        menu.addItem(.separator())
+
+        menu.addItem(disabled: "Key combination: " + (shortcuts.combo?.display ?? "Off"))
+        let change = NSMenuItem(title: "Change…", action: #selector(recordCombo), keyEquivalent: "")
+        change.target = self
+        change.indentationLevel = 1
+        menu.addItem(change)
+        if shortcuts.combo != nil {
+            let off = NSMenuItem(title: "Turn Off", action: #selector(turnOffCombo), keyEquivalent: "")
+            off.target = self
+            off.indentationLevel = 1
+            if shortcuts.holdKey == .none { off.isEnabled = false }
+            menu.addItem(off)
+        }
+        return menu
+    }
+
+    @objc private func pickHoldKey(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let key = HoldKey(rawValue: raw) else { return }
+        shortcuts.holdKey = key
+        hotkeys.holdKey = key
+        rebuildMenu()
+    }
+
+    @objc private func recordCombo() {
+        historyPanel.hide()
+        recorder.show(current: shortcuts.combo)
+    }
+
+    @objc private func turnOffCombo() {
+        hotkeys.register(nil)
+        shortcuts.combo = nil
+        rebuildMenu()
+    }
+
     @objc private func pickEngine(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let value = CleanupEngine(rawValue: raw) { engine = value }
     }
@@ -263,6 +349,10 @@ extension AppDelegate: NSMenuDelegate {
         let hasAXItem = menu.items.contains { $0.action == #selector(openAccessibility) }
         if needsAX != hasAXItem { DispatchQueue.main.async { self.rebuildMenu() } }
     }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 private extension NSMenu {

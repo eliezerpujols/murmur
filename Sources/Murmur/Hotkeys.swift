@@ -1,28 +1,40 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Two triggers feeding the same press/release callbacks:
-/// - Right Option on its own (needs Accessibility permission)
-/// - Control+Option+Space via Carbon (works without any permission)
+/// Two configurable triggers feeding the same press/release callbacks:
+/// - a modifier key pressed on its own, e.g. right ⌥ (needs Accessibility permission)
+/// - a key combination via Carbon, e.g. ⌃⌥Space (works without any permission)
 @MainActor
 final class Hotkeys {
     var onPress: () -> Void = {}
     var onRelease: () -> Void = {}
-    /// Another key was pressed while Right Option was held (it was a chord, not dictation).
+    /// Another key was pressed while the hold key was down (it was a shortcut, not dictation).
     var onChord: () -> Void = {}
     var onEscape: () -> Void = {}
 
+    var holdKey: HoldKey = .rightOption {
+        didSet { holdDown = false }
+    }
+    /// Ignore all triggers, e.g. while recording a new shortcut.
+    var paused = false {
+        didSet { holdDown = false; carbonDown = false }
+    }
+
     private var monitors: [Any] = []
-    private var rightOptionDown = false
+    private var holdDown = false
     private var carbonDown = false
     private var hotKeyRef: EventHotKeyRef?
+    private var handlerInstalled = false
     private var permissionTimer: Timer?
 
     fileprivate static weak var shared: Hotkeys?
 
-    func start() {
+    /// Returns false if the key combination couldn't be registered.
+    @discardableResult
+    func start(combo: KeyCombo?) -> Bool {
         Hotkeys.shared = self
-        registerCarbon()
+        installCarbonHandler()
+        let registered = register(combo)
         if AXIsProcessTrusted() {
             installMonitors()
         } else {
@@ -35,6 +47,20 @@ final class Hotkeys {
                 }
             }
         }
+        return registered
+    }
+
+    /// Registers a key combination (or removes it when nil). Returns false if the system refused it.
+    @discardableResult
+    func register(_ combo: KeyCombo?) -> Bool {
+        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+        hotKeyRef = nil
+        carbonDown = false
+        guard let combo else { return true }
+        let id = EventHotKeyID(signature: OSType(0x4D524D52), id: 1)   // 'MRMR'
+        let status = RegisterEventHotKey(combo.keyCode, combo.carbonModifiers, id,
+                                         GetApplicationEventTarget(), 0, &hotKeyRef)
+        return status == noErr
     }
 
     private func installMonitors() {
@@ -45,25 +71,27 @@ final class Hotkeys {
     }
 
     private func handle(_ event: NSEvent) {
+        guard !paused else { return }
         switch event.type {
         case .keyDown:
             if event.keyCode == UInt16(kVK_Escape) { onEscape(); return }
-            if rightOptionDown { onChord() }
+            if holdDown { onChord() }
         case .flagsChanged:
-            let raw = event.modifierFlags.rawValue
-            let rightOptionBit: UInt = 0x40   // NX_DEVICERALTKEYMASK
-            if event.keyCode == UInt16(kVK_RightOption) {
-                let down = raw & rightOptionBit != 0
-                let others = event.modifierFlags.intersection([.command, .control, .shift, .function])
-                if down && !rightOptionDown && others.isEmpty {
-                    rightOptionDown = true
+            guard holdKey != .none else { return }
+            if event.keyCode == holdKey.keyCode {
+                let down = holdKey.isDown(event.modifierFlags)
+                let others = event.modifierFlags
+                    .intersection([.command, .control, .option, .shift, .function])
+                    .subtracting(holdKey.flag)
+                if down && !holdDown && others.isEmpty {
+                    holdDown = true
                     onPress()
-                } else if !down && rightOptionDown {
-                    rightOptionDown = false
+                } else if !down && holdDown {
+                    holdDown = false
                     onRelease()
                 }
-            } else if rightOptionDown {
-                // Another modifier joined in: treat as a shortcut, not dictation.
+            } else if holdDown {
+                // Another modifier joined in: treat it as a shortcut, not dictation.
                 onChord()
             }
         default:
@@ -71,7 +99,9 @@ final class Hotkeys {
         }
     }
 
-    private func registerCarbon() {
+    private func installCarbonHandler() {
+        guard !handlerInstalled else { return }
+        handlerInstalled = true
         var types = [
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
@@ -80,7 +110,7 @@ final class Hotkeys {
             let kind = GetEventKind(event)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let hk = Hotkeys.shared else { return }
+                    guard let hk = Hotkeys.shared, !hk.paused else { return }
                     if kind == UInt32(kEventHotKeyPressed), !hk.carbonDown {
                         hk.carbonDown = true
                         hk.onPress()
@@ -92,8 +122,5 @@ final class Hotkeys {
             }
             return noErr
         }, types.count, &types, nil, nil)
-        let id = EventHotKeyID(signature: OSType(0x4D524D52), id: 1)   // 'MRMR'
-        RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), id,
-                            GetApplicationEventTarget(), 0, &hotKeyRef)
     }
 }

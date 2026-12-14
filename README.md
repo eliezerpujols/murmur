@@ -14,6 +14,7 @@ Murmur is a small menu bar app. It transcribes your speech **on your Mac** with 
 
 - **Hold right ⌥ (Option)** and talk. Let go to stop. Or **tap** it once to start and again to stop.
 - **⌃⌥Space** does the same, as a fallback.
+- You can change both shortcuts in Settings (see [Settings](#settings)).
 - **Esc** cancels at any point.
 - While you talk, a small black pill at the bottom of the screen shows a live waveform. It shows a spinner while Murmur works on the text.
 - When it's done:
@@ -66,6 +67,10 @@ The first time you use it, macOS also downloads the on-device speech model for y
 
 Right-click the menu bar icon, or use the gear in the history panel:
 
+- **Shortcut**
+  - **Hold-to-talk key:** a modifier pressed on its own: right ⌥ (default), right ⌘, right ⌃, right ⇧, fn/🌐, or none. If you use fn, set System Settings → Keyboard → "Press 🌐 key to" to **Do Nothing**.
+  - **Key combination:** ⌃⌥Space by default. **Change…** opens a small window that records the next combination you press. It needs ⌘, ⌃ or ⌥, or an F-key. You can also turn it off.
+  - At least one of the two always stays on.
 - **Clean up transcript with**
   - **Off:** raw transcript, the fastest.
   - **Claude Haiku:** about 2 seconds, the default.
@@ -89,7 +94,8 @@ If the chosen CLI isn't installed, fails or takes too long, Murmur pastes the ra
 
 | File | What it does |
 |---|---|
-| `Hotkeys.swift` | Watches modifier keys system-wide for a lone right ⌥, and registers ⌃⌥Space as a regular hotkey. A press longer than 0.35 s is push-to-talk; a shorter one toggles. If you press another key while holding right ⌥ (for example ⌥E), it's treated as a normal shortcut and dictation is cancelled. |
+| `Hotkeys.swift` | Watches modifier keys system-wide for the hold-to-talk key pressed on its own. It tells right and left keys apart using the device-specific modifier bits. The key combination is registered as a regular hotkey. A press longer than 0.35 s is push-to-talk; a shorter one toggles. If you press another key while holding the hold key (for example ⌥E), it's treated as a normal shortcut and dictation is cancelled. |
+| `Shortcut.swift` | The shortcut settings (saved in UserDefaults) and the window that records a new key combination. |
 | `Transcriber.swift` | Starts `AVAudioEngine` and converts each chunk of mic audio to the format the speech model wants (16 kHz mono). It streams the audio into `SpeechAnalyzer` with a `SpeechTranscriber`. The mic starts before the analyzer, so your first words aren't lost. It also reports loudness for the waveform. |
 | `Cleanup.swift` | Runs `claude -p --model haiku` or `codex exec` in the background, with strict instructions to clean up and never respond. Your MCP servers, hooks, tools and settings are turned off for this call to keep it fast. Short dictations (two words or fewer) skip cleanup. |
 | `Inserter.swift` | Asks the Accessibility API what's focused in the frontmost app: a text field or area, web content you can type into, or an Electron app (which it asks to expose its UI). Terminals always count as typeable. To paste, it saves your clipboard, puts the text on it, sends ⌘V, then restores the clipboard. It also marks the text as transient so clipboard managers skip it. |
