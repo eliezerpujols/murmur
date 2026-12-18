@@ -154,9 +154,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         menu.addItem(item("About Murmur", action: #selector(showAbout)))
-        menu.addItem(item("Settings…", action: #selector(openSettings), key: ","))
+        menu.addItem(item("Settings…", action: #selector(openSettings)))
         menu.addItem(.separator())
-        menu.addItem(item("Quit Murmur", action: #selector(quit), key: "q"))
+        menu.addItem(item("Quit Murmur", action: #selector(quit)))
     }
 
     private func historyMenu() -> NSMenu {
@@ -207,7 +207,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func preview(_ text: String) -> String {
         let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
-        return flat.count > 40 ? flat.prefix(39).trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)) + "…" : flat
+        guard flat.count > 32 else { return flat }
+        var cut = flat.prefix(32)
+        if let space = cut.lastIndex(of: " "), cut.distance(from: cut.startIndex, to: space) > 16 {
+            cut = cut[..<space]   // end on a whole word
+        }
+        return cut.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)) + "…"
     }
 
     private func dayTitle(_ day: Date) -> String {
