@@ -19,7 +19,7 @@ Murmur is a small menu bar app. It transcribes your speech **on your Mac** with 
 - When it's done:
   - **If a text field is focused,** the text is pasted into it. Your clipboard is restored right after.
   - **If nothing editable is focused,** the text is copied to the clipboard and the pill says **Copied**.
-- **History:** click the menu bar icon to see everything you dictated in the last 7 days. Click an entry to copy it. It has a search box, and you can delete entries.
+- **History:** click the menu bar icon to see everything you dictated in the last 7 days. Click an entry to copy it. It has a search box; right-click an entry to delete it, or use Clear History in Settings.
 - **Cleanup (optional):** removes filler words ("um", "uh", "like") and false starts, fixes punctuation, and applies spoken corrections ("at 3, no, at 4" becomes "at 4"). It never answers or acts on what you said.
 
 ## Requirements

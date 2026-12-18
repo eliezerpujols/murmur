@@ -28,10 +28,10 @@ final class HistoryPanel: NSObject, NSWindowDelegate {
 
         // Frosted background with rounded corners, drawn by AppKit so it blurs what is behind the window.
         let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-        background.material = .popover
+        background.material = .windowBackground
         background.blendingMode = .behindWindow
         background.state = .active
-        background.maskImage = Self.roundedMask(radius: 14)
+        background.maskImage = Self.roundedMask(radius: 16)
         background.autoresizingMask = [.width, .height]
 
         let host = NSHostingView(rootView: HistoryView(store: store, onSettings: onSettings))

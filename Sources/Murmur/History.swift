@@ -63,7 +63,7 @@ final class HistoryStore: ObservableObject {
     }()
 }
 
-// MARK: - Popover
+// MARK: - Panel content
 
 struct HistoryView: View {
     @ObservedObject var store: HistoryStore
@@ -88,92 +88,70 @@ struct HistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("History").font(.system(size: 13, weight: .semibold))
-                Spacer()
-                Text("Last 7 days").font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search", text: $query).textFieldStyle(.plain)
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain)
+            HStack(spacing: 8) {
+                SearchField(text: $query)
+                Button(action: onSettings) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("Settings")
             }
-            .font(.system(size: 12))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
-            .padding(.horizontal, 10)
-            .padding(.bottom, 8)
-
-            Divider()
+            .padding(12)
 
             if groups.isEmpty {
-                emptyState
+                VStack {
+                    Spacer()
+                    Text(query.isEmpty ? "Nothing yet" : "No results")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2, pinnedViews: [.sectionHeaders]) {
+                    VStack(alignment: .leading, spacing: 14) {
                         ForEach(groups) { group in
-                            Section {
-                                ForEach(group.entries) { entry in
-                                    HistoryRow(entry: entry, copied: copiedID == entry.id,
-                                               onCopy: { copy(entry) }, onDelete: { store.delete(entry) })
-                                }
-                            } header: {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Text(dayTitle(group.day))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 14)
-                                    .padding(.top, 8)
-                                    .padding(.bottom, 4)
-                                    .background(.regularMaterial)
+                                    .padding(.leading, 4)
+                                VStack(spacing: 0) {
+                                    ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
+                                        if index > 0 { Divider().padding(.leading, 12) }
+                                        HistoryRow(entry: entry, copied: copiedID == entry.id,
+                                                   onCopy: { copy(entry) }, onDelete: { store.delete(entry) })
+                                    }
+                                }
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Color(nsColor: .controlBackgroundColor)))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.06)))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                         }
                     }
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
                 }
+                .scrollIndicators(.never)
             }
-
-            Divider()
-
-            HStack {
-                Button("Clear All") { store.clear() }
-                    .disabled(store.entries.isEmpty)
-                Spacer()
-                Button(action: onSettings) { Image(systemName: "gearshape") }
-                    .help("Settings")
-            }
-            .buttonStyle(.borderless)
-            .font(.system(size: 12))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
         }
         .frame(width: 360, height: 460)
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 8) {
-            Spacer()
-            Image(systemName: "waveform").font(.system(size: 26)).foregroundStyle(.tertiary)
-            Text(query.isEmpty ? "Nothing yet" : "No matches").font(.system(size: 13, weight: .medium))
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
     }
 
     private func copy(_ entry: HistoryEntry) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(entry.text, forType: .string)
         copiedID = entry.id
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
             if copiedID == entry.id { copiedID = nil }
         }
     }
@@ -186,6 +164,33 @@ struct HistoryView: View {
     }
 }
 
+private struct SearchField: View {
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            TextField("Search", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(Color.primary.opacity(0.08)))
+    }
+}
+
 private struct HistoryRow: View {
     let entry: HistoryEntry
     let copied: Bool
@@ -194,32 +199,37 @@ private struct HistoryRow: View {
     @State private var hovering = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(entry.text)
-                .font(.system(size: 12.5))
-                .lineLimit(4)
+                .font(.system(size: 13))
+                .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 28)
             Group {
                 if copied {
                     Label("Copied", systemImage: "checkmark").foregroundStyle(.green)
-                } else if hovering {
-                    Image(systemName: "doc.on.doc").foregroundStyle(.secondary)
                 } else {
                     Text(entry.date.formatted(date: .omitted, time: .shortened)).foregroundStyle(.secondary)
                 }
             }
             .font(.system(size: 11))
             .labelStyle(.titleAndIcon)
-            .frame(minWidth: 52, alignment: .trailing)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(hovering ? 0.07 : 0)))
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color.primary.opacity(hovering ? 0.04 : 0))
+        .overlay(alignment: .topTrailing) {
+            if hovering && !copied {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(8)
+                    .padding(.top, 2)
+            }
+        }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: onCopy)
-        .help("Click to copy")
         .contextMenu {
             Button("Copy", action: onCopy)
             Button("Delete", role: .destructive, action: onDelete)
