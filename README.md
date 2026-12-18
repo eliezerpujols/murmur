@@ -107,7 +107,7 @@ If the chosen CLI isn't installed, fails or takes too long, Murmur pastes the ra
 
 - Speech recognition runs entirely on your Mac.
 - If you turn cleanup on, the **text** of your transcript (never audio) goes to Anthropic or OpenAI through your own signed-in `claude` or `codex` CLI.
-- History stays on your Mac and is deleted after 7 days. **Clear All** in the history panel deletes it immediately.
+- History stays on your Mac and is deleted after 7 days. **Clear History…** in Settings deletes it immediately.
 
 ## Troubleshooting
 
