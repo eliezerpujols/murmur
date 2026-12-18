@@ -101,7 +101,7 @@ If the chosen CLI isn't installed, fails or takes too long, Murmur pastes the ra
 | `Overlay.swift` | The floating pill: a click-through window on every desktop, bottom center of the screen your mouse is on. |
 | `History.swift`, `HistoryPanel.swift` | The 7-day history, saved to `~/Library/Application Support/Murmur/history.json`, and the panel under the menu bar icon. |
 | `App.swift` | Toggles between states on each shortcut press (idle → recording → processing), builds the menu, and refuses to run a second copy, which would paste everything twice. |
-| `Icon/render.swift` | Draws the app icon in code. Run `swift Icon/render.swift Icon/icon-1024.png` to re-render it. |
+| `Icon/fit.swift` | Fits icon artwork to the exact macOS rounded-square shape, so macOS 26 shows it full size instead of shrinking it into a gray tile: `swift Icon/fit.swift artwork.png Icon/icon-1024.png`. |
 
 ## Privacy
 
