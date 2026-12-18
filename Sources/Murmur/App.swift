@@ -12,8 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let shortcuts = ShortcutSettings()
     private let prefs = Preferences()
     private var statusItem: NSStatusItem!
-    private lazy var panel = HistoryPanel(store: history, shortcuts: shortcuts, prefs: prefs,
-                                          actions: settingsActions)
+    private let menu = NSMenu()
+    private lazy var settingsWindow = SettingsWindow { [unowned self] in
+        SettingsForm(shortcuts: shortcuts, prefs: prefs, actions: settingsActions)
+    }
 
     private var phase: Phase = .idle
     private var session = 0
@@ -30,18 +32,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Murmur")
-            button.target = self
-            button.action = #selector(statusItemClicked(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
+        menu.delegate = self
+        menu.autoenablesItems = false
+        statusItem.menu = menu
         // Test hooks: open a page from the command line (see README).
         DistributedNotificationCenter.default().addObserver(forName: .init("local.murmur.showHistory"),
                                                             object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.showPanel(.history) }
+            MainActor.assumeIsolated { self?.openMenuForTesting() }
         }
         DistributedNotificationCenter.default().addObserver(forName: .init("local.murmur.showSettings"),
                                                             object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.showPanel(.settings) }
+            MainActor.assumeIsolated { self?.toggleSettingsForTesting() }
         }
 
         hotkeys.onTrigger = { [weak self] in self?.toggle() }
@@ -125,23 +127,149 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.hide()
     }
 
-    // MARK: - Status item
+    // MARK: - Menu (rebuilt every time it opens)
 
-    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
-        let event = NSApp.currentEvent
-        let wantsSettings = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
-        showPanel(wantsSettings ? .settings : .history)
+    private func buildMenu() {
+        menu.removeAllItems()
+
+        let dictate = item(phase == .recording ? "Stop Dictation" : "Start Dictation",
+                           symbol: phase == .recording ? "stop.circle" : "mic",
+                           action: #selector(dictateFromMenu))
+        if let combo = shortcuts.combo, let key = combo.menuKey {
+            dictate.keyEquivalent = key.key
+            dictate.keyEquivalentModifierMask = key.modifiers
+        }
+        dictate.isEnabled = phase != .processing
+        menu.addItem(dictate)
+        menu.addItem(.separator())
+
+        let recent = Array(history.entries.prefix(5))
+        if recent.isEmpty {
+            let empty = NSMenuItem(title: "No Dictations Yet", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+        } else {
+            for entry in recent { addEntry(entry, to: menu) }
+        }
+
+        let historyItem = item("History", symbol: "clock.arrow.circlepath", action: nil)
+        historyItem.submenu = historyMenu()
+        menu.addItem(historyItem)
+        menu.addItem(.separator())
+
+        menu.addItem(item("About Murmur", action: #selector(showAbout)))
+        menu.addItem(item("Settings…", action: #selector(openSettings), key: ","))
+        menu.addItem(.separator())
+        menu.addItem(item("Quit Murmur", action: #selector(quit), key: "q"))
     }
 
-    /// Opens the panel on a page, or closes it if that page is already showing.
-    private func showPanel(_ page: PanelModel.Page) {
-        guard let button = statusItem.button else { return }
-        if panel.isVisible && panel.page == page {
-            panel.hide()
-        } else {
-            history.prune()
-            panel.show(below: button, page: page)
+    private func historyMenu() -> NSMenu {
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        let calendar = Calendar.current
+        let days = Dictionary(grouping: history.entries) { calendar.startOfDay(for: $0.date) }
+        for day in days.keys.sorted(by: >) {
+            sub.addItem(NSMenuItem.sectionHeader(title: dayTitle(day)))
+            for entry in days[day]! { addEntry(entry, to: sub) }
         }
+        if history.entries.isEmpty {
+            let empty = NSMenuItem(title: "No Dictations Yet", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            sub.addItem(empty)
+        }
+        sub.addItem(.separator())
+        let clear = item("Clear History…", action: #selector(clearHistory))
+        clear.isEnabled = !history.entries.isEmpty
+        sub.addItem(clear)
+        return sub
+    }
+
+    /// One dictation: click copies it; holding ⌥ turns it into Delete.
+    private func addEntry(_ entry: HistoryEntry, to menu: NSMenu) {
+        let title = preview(entry.text)
+        let copy = item(title, symbol: "text.alignleft", action: #selector(copyEntry(_:)))
+        copy.subtitle = entry.date.formatted(date: .omitted, time: .shortened)
+        copy.representedObject = entry.id
+        copy.toolTip = entry.text
+        menu.addItem(copy)
+
+        let delete = item("Delete “\(title)”", symbol: "trash", action: #selector(deleteEntry(_:)))
+        delete.representedObject = entry.id
+        delete.keyEquivalentModifierMask = .option
+        delete.isAlternate = true
+        menu.addItem(delete)
+    }
+
+    private func item(_ title: String, symbol: String? = nil, action: Selector?, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+        return item
+    }
+
+    private func preview(_ text: String) -> String {
+        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        return flat.count > 48 ? flat.prefix(47).trimmingCharacters(in: .whitespaces) + "…" : flat
+    }
+
+    private func dayTitle(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+    }
+
+    @objc private func dictateFromMenu() {
+        // Let the menu close and focus return to the previous app first, so the text lands there.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.toggle() }
+    }
+
+    @objc private func copyEntry(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID,
+              let entry = history.entries.first(where: { $0.id == id }) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(entry.text, forType: .string)
+        overlay.flash(.copied)
+    }
+
+    @objc private func deleteEntry(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID,
+              let entry = history.entries.first(where: { $0.id == id }) else { return }
+        history.delete(entry)
+    }
+
+    @objc private func clearHistory() {
+        let alert = NSAlert()
+        alert.messageText = "Delete all history?"
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons.first?.hasDestructiveAction = true
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn { history.clear() }
+    }
+
+    @objc private func showAbout() {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    @objc private func openSettings() { settingsWindow.show() }
+
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    // MARK: - Test hooks (local.murmur.showHistory / local.murmur.showSettings)
+
+    private func openMenuForTesting() {
+        // Opening a menu blocks in its tracking loop; close it again after a few seconds.
+        let timer = Timer(timeInterval: 4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.menu.cancelTracking() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        statusItem.button?.performClick(nil)
+    }
+
+    private func toggleSettingsForTesting() {
+        if settingsWindow.isVisible { settingsWindow.close() } else { settingsWindow.show() }
     }
 
     // MARK: - Settings actions
@@ -178,8 +306,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openAccessibility: {
                 AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-            },
-            quit: { NSApp.terminate(nil) }
+            }
         )
+    }
+}
+
+extension AppDelegate: NSMenuDelegate {
+    nonisolated func menuNeedsUpdate(_ menu: NSMenu) {
+        MainActor.assumeIsolated {
+            if menu === self.menu { buildMenu() }
+        }
     }
 }

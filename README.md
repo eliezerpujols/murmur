@@ -19,7 +19,7 @@ Murmur is a small menu bar app. It transcribes your speech **on your Mac** with 
 - When it's done:
   - **If a text field is focused,** the text is pasted into it. Your clipboard is restored right after.
   - **If nothing editable is focused,** the text is copied to the clipboard and the pill says **Copied**.
-- **History:** click the menu bar icon to see everything you dictated in the last 7 days. Click an entry to copy it. It has a search box; right-click an entry to delete it, or use Clear History in Settings.
+- **Menu bar menu:** Start/Stop Dictation, your 5 latest dictations (click one to copy it), and a **History** submenu with the last 7 days grouped by day. Hold ⌥ to turn an entry into Delete.
 - **Cleanup (optional):** removes filler words ("um", "uh", "like") and false starts, fixes punctuation, and applies spoken corrections ("at 3, no, at 4" becomes "at 4"). It never answers or acts on what you said.
 
 ## Requirements
@@ -47,7 +47,7 @@ cd murmur
 
 Run it again after any code change. It stops the running copy first.
 
-To start Murmur automatically, turn on **Open at login** in Settings.
+To start Murmur automatically, turn on **Open at login** in Settings (menu bar icon → Settings…, or ⌘, while the menu is open).
 
 ## Permissions
 
@@ -64,14 +64,14 @@ The first time you use it, macOS also downloads the on-device speech model for y
 
 ## Settings
 
-Click the gear in the history panel, or right-click the menu bar icon. Settings open in the same panel:
+Menu bar icon → **Settings…** opens a standard macOS settings window:
 
 - **Shortcut**
   - **Key:** a modifier tapped on its own: right ⌥ (default), right ⌘, right ⌃, right ⇧, fn/🌐, or none. If you use fn, set System Settings → Keyboard → "Press 🌐 key to" to **Do Nothing**.
   - **Combination:** ⌃⌥Space by default. Click it, then press the new combination; Esc stops listening. It needs ⌘, ⌃ or ⌥, or an F-key. The ⓧ button removes it.
   - At least one of the two always stays on.
-- **Clean up:** Off (raw transcript, the fastest), Claude Haiku (about 2 seconds, the default) or Codex (about 8 seconds).
-- **General:** Open at login, Grant Accessibility (shown only while the permission is missing), Clear History (asks first), and Quit.
+- **Transcript → Clean up with:** Off (raw transcript, the fastest), Claude Haiku (about 2 seconds, the default) or Codex (about 8 seconds).
+- **General:** Open at login, Grant Access for Accessibility (shown only while the permission is missing), and Clear History (asks first).
 
 If the chosen CLI isn't installed, fails or takes too long, Murmur pastes the raw transcript instead.
 
@@ -90,20 +90,20 @@ If the chosen CLI isn't installed, fails or takes too long, Murmur pastes the ra
 |---|---|
 | `Hotkeys.swift` | Watches modifier keys system-wide for the single key tapped on its own. It tells right and left keys apart using the device-specific modifier bits. The single key fires on release, and only after a quick tap (under 0.6 s) with no other key or click in between, so ⌥E or ⌘-click never start a recording. The key combination is registered as a regular hotkey and fires on press. Each trigger toggles: the first starts recording, the next stops it. |
 | `Shortcut.swift` | The shortcut settings, saved in UserDefaults. |
-| `Settings.swift` | The settings page, including the inline key-combination recorder. |
+| `Settings.swift` | The settings window, including the key-combination recorder. |
 | `Transcriber.swift` | Starts `AVAudioEngine` and converts each chunk of mic audio to the format the speech model wants (16 kHz mono). It streams the audio into `SpeechAnalyzer` with a `SpeechTranscriber`. The mic starts before the analyzer, so your first words aren't lost. It also reports loudness for the waveform. |
 | `Cleanup.swift` | Runs `claude -p --model haiku` or `codex exec` in the background, with strict instructions to clean up and never respond. Your MCP servers, hooks, tools and settings are turned off for this call to keep it fast. Short dictations (two words or fewer) skip cleanup. |
 | `Inserter.swift` | Asks the Accessibility API what's focused in the frontmost app: a text field or area, web content you can type into, or an Electron app (which it asks to expose its UI). Terminals always count as typeable. To paste, it saves your clipboard, puts the text on it, sends ⌘V, then restores the clipboard. It also marks the text as transient so clipboard managers skip it. |
 | `Overlay.swift` | The floating pill: a click-through window on every desktop, bottom center of the screen your mouse is on. |
-| `History.swift`, `HistoryPanel.swift` | The 7-day history, saved to `~/Library/Application Support/Murmur/history.json`, and the panel under the menu bar icon that holds the history and settings pages. |
-| `App.swift` | Toggles between states on each shortcut press (idle → recording → processing), applies setting changes, and refuses to run a second copy, which would paste everything twice. |
+| `History.swift` | The 7-day history, saved to `~/Library/Application Support/Murmur/history.json`. |
+| `App.swift` | Toggles between states on each shortcut press (idle → recording → processing), builds the menu bar menu (rebuilt each time it opens), applies setting changes, and refuses to run a second copy, which would paste everything twice. |
 | `Icon/fit.swift` | Fits icon artwork to the exact macOS rounded-square shape, so macOS 26 shows it full size instead of shrinking it into a gray tile: `swift Icon/fit.swift artwork.png Icon/icon-1024.png`. |
 
 ## Privacy
 
 - Speech recognition runs entirely on your Mac.
 - If you turn cleanup on, the **text** of your transcript (never audio) goes to Anthropic or OpenAI through your own signed-in `claude` or `codex` CLI.
-- History stays on your Mac and is deleted after 7 days. **Clear History…** in Settings deletes it immediately.
+- History stays on your Mac and is deleted after 7 days. **Clear History…** (in the History submenu or Settings) deletes it immediately.
 
 ## Troubleshooting
 
