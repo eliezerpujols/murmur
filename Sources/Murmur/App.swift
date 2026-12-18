@@ -193,7 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         copy.toolTip = entry.text
         menu.addItem(copy)
 
-        let delete = item("Delete “\(title)”", symbol: "trash", action: #selector(deleteEntry(_:)))
+        // Hidden until ⌥ is held, but the menu is still sized to fit it: keep it no wider than the row it replaces.
+        let delete = item("Delete", symbol: "trash", action: #selector(deleteEntry(_:)))
+        delete.subtitle = title
         delete.representedObject = entry.id
         delete.keyEquivalentModifierMask = .option
         delete.isAlternate = true
@@ -209,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func preview(_ text: String) -> String {
         let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
-        return flat.count > 48 ? flat.prefix(47).trimmingCharacters(in: .whitespaces) + "…" : flat
+        return flat.count > 40 ? flat.prefix(39).trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)) + "…" : flat
     }
 
     private func dayTitle(_ day: Date) -> String {
