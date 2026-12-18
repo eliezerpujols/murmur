@@ -115,23 +115,12 @@ struct HistoryView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(groups) { group in
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(dayTitle(group.day))
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.leading, 4)
-                                VStack(spacing: 0) {
-                                    ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
-                                        if index > 0 { Divider().padding(.leading, 12) }
-                                        HistoryRow(entry: entry, copied: copiedID == entry.id,
-                                                   onCopy: { copy(entry) }, onDelete: { store.delete(entry) })
-                                    }
+                            CardSection(dayTitle(group.day)) {
+                                ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
+                                    if index > 0 { Divider().padding(.leading, 12) }
+                                    HistoryRow(entry: entry, copied: copiedID == entry.id,
+                                               onCopy: { copy(entry) }, onDelete: { store.delete(entry) })
                                 }
-                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color(nsColor: .controlBackgroundColor)))
-                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(0.06)))
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                         }
                     }
@@ -141,10 +130,6 @@ struct HistoryView: View {
                 .scrollIndicators(.never)
             }
         }
-        .frame(width: 360, height: 460)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
     }
 
     private func copy(_ entry: HistoryEntry) {

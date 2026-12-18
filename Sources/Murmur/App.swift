@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -11,20 +10,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let hotkeys = Hotkeys()
     private let history = HistoryStore()
     private let shortcuts = ShortcutSettings()
-    private let recorder = ShortcutRecorder()
+    private let prefs = Preferences()
     private var statusItem: NSStatusItem!
-    private var settingsMenu = NSMenu()
-    private lazy var historyPanel = HistoryPanel(store: history) { [weak self] in
-        self?.showSettingsFromPanel()
-    }
+    private lazy var panel = HistoryPanel(store: history, shortcuts: shortcuts, prefs: prefs,
+                                          actions: settingsActions)
 
     private var phase: Phase = .idle
     private var session = 0
-
-    private var engine: CleanupEngine {
-        get { CleanupEngine(rawValue: UserDefaults.standard.string(forKey: "cleanup") ?? "") ?? .claude }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "cleanup"); rebuildMenu() }
-    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Two copies would both hear the shortcut and paste twice.
@@ -42,36 +34,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
-        rebuildMenu()
+        // Test hooks: open a page from the command line (see README).
         DistributedNotificationCenter.default().addObserver(forName: .init("local.murmur.showHistory"),
                                                             object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.toggleHistory() }
+            MainActor.assumeIsolated { self?.showPanel(.history) }
         }
-        DistributedNotificationCenter.default().addObserver(forName: .init("local.murmur.changeShortcut"),
+        DistributedNotificationCenter.default().addObserver(forName: .init("local.murmur.showSettings"),
                                                             object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.recordCombo() }
+            MainActor.assumeIsolated { self?.showPanel(.settings) }
         }
 
         hotkeys.onTrigger = { [weak self] in self?.toggle() }
         hotkeys.holdKey = shortcuts.holdKey
-        if !hotkeys.start(combo: shortcuts.combo) { shortcuts.combo = nil; rebuildMenu() }
-
-        recorder.onOpen = { [weak self] in
-            self?.cancel()
-            self?.hotkeys.paused = true
-            self?.hotkeys.register(nil)   // so the current combo can be pressed and recorded
-        }
-        recorder.onClose = { [weak self] in
-            guard let self else { return }
-            hotkeys.register(shortcuts.combo)
-            hotkeys.paused = false
-        }
-        recorder.onRecord = { [weak self] combo in
-            guard let self, hotkeys.register(combo) else { return false }
-            shortcuts.combo = combo
-            rebuildMenu()
-            return true
-        }
+        if !hotkeys.start(combo: shortcuts.combo) { shortcuts.combo = nil }
 
         let overlay = self.overlay
         transcriber.onLevel = { level in
@@ -122,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let current = session
         phase = .processing
         overlay.set(.processing)
-        let engine = self.engine
+        let engine = prefs.engine
         Task {
             let raw = await transcriber.stop()
             guard current == session else { return }
@@ -150,193 +125,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.hide()
     }
 
-    // MARK: - Menu
-
-    private func rebuildMenu() {
-        let menu = NSMenu()
-        menu.addItem(disabled: shortcutSummary)
-        menu.addItem(.separator())
-
-        let shortcutItem = NSMenuItem(title: "Shortcut", action: nil, keyEquivalent: "")
-        shortcutItem.submenu = shortcutMenu()
-        menu.addItem(shortcutItem)
-        menu.addItem(.separator())
-
-        menu.addItem(disabled: "Clean up transcript with")
-        for option in CleanupEngine.allCases {
-            let item = NSMenuItem(title: option.title, action: #selector(pickEngine(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = option.rawValue
-            item.state = option == engine ? .on : .off
-            item.indentationLevel = 1
-            if option != .off, Cleanup.find(option.rawValue) == nil {
-                item.isEnabled = false
-                item.title += " (not installed)"
-            }
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-
-        if !AXIsProcessTrusted() {
-            let ax = NSMenuItem(title: "Grant Accessibility Access…", action: #selector(openAccessibility),
-                                keyEquivalent: "")
-            ax.target = self
-            menu.addItem(ax)
-        }
-
-        let clear = NSMenuItem(title: "Clear History…", action: #selector(clearHistory), keyEquivalent: "")
-        clear.target = self
-        menu.addItem(clear)
-
-        let login = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
-        login.target = self
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
-
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Murmur", action: #selector(NSApplication.terminate(_:)),
-                                keyEquivalent: "q"))
-        menu.delegate = self
-        settingsMenu = menu
-    }
-
     // MARK: - Status item
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
-        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
-            showSettingsMenu()
-        } else {
-            toggleHistory()
-        }
+        let wantsSettings = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
+        showPanel(wantsSettings ? .settings : .history)
     }
 
-    private func toggleHistory() {
+    /// Opens the panel on a page, or closes it if that page is already showing.
+    private func showPanel(_ page: PanelModel.Page) {
         guard let button = statusItem.button else { return }
-        if historyPanel.isVisible {
-            historyPanel.hide()
+        if panel.isVisible && panel.page == page {
+            panel.hide()
         } else {
             history.prune()
-            historyPanel.show(below: button)
+            panel.show(below: button, page: page)
         }
     }
 
-    private func showSettingsMenu() {
-        historyPanel.hide()
-        statusItem.menu = settingsMenu
-        statusItem.button?.performClick(nil)
-        statusItem.menu = nil
-    }
+    // MARK: - Settings actions
 
-    private func showSettingsFromPanel() {
-        DispatchQueue.main.async { self.showSettingsMenu() }
-    }
-
-    private var shortcutSummary: String {
-        let parts = [shortcuts.holdKey == .none ? nil : shortcuts.holdKey.short.capitalizedFirst,
-                     shortcuts.combo?.display].compactMap { $0 }
-        return parts.isEmpty ? "No shortcut set" : "Shortcut: " + parts.joined(separator: " or ")
-    }
-
-    private func shortcutMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.addItem(disabled: "Single key")
-        for key in HoldKey.allCases {
-            let item = NSMenuItem(title: key.title, action: #selector(pickHoldKey(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = key.rawValue
-            item.state = key == shortcuts.holdKey ? .on : .off
-            item.indentationLevel = 1
-            // Keep at least one way to start dictation.
-            if key == .none && shortcuts.combo == nil { item.isEnabled = false }
-            menu.addItem(item)
-        }
-        if shortcuts.holdKey == .fn {
-            menu.addItem(disabled: "Set “Press 🌐 key to” to “Do Nothing” in Keyboard settings")
-        }
-        menu.addItem(.separator())
-
-        menu.addItem(disabled: "Key combination: " + (shortcuts.combo?.display ?? "Off"))
-        let change = NSMenuItem(title: "Change…", action: #selector(recordCombo), keyEquivalent: "")
-        change.target = self
-        change.indentationLevel = 1
-        menu.addItem(change)
-        if shortcuts.combo != nil {
-            let off = NSMenuItem(title: "Turn Off", action: #selector(turnOffCombo), keyEquivalent: "")
-            off.target = self
-            off.indentationLevel = 1
-            if shortcuts.holdKey == .none { off.isEnabled = false }
-            menu.addItem(off)
-        }
-        return menu
-    }
-
-    @objc private func pickHoldKey(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let key = HoldKey(rawValue: raw) else { return }
-        shortcuts.holdKey = key
-        hotkeys.holdKey = key
-        rebuildMenu()
-    }
-
-    @objc private func recordCombo() {
-        historyPanel.hide()
-        recorder.show(current: shortcuts.combo)
-    }
-
-    @objc private func turnOffCombo() {
-        hotkeys.register(nil)
-        shortcuts.combo = nil
-        rebuildMenu()
-    }
-
-    @objc private func pickEngine(_ sender: NSMenuItem) {
-        if let raw = sender.representedObject as? String, let value = CleanupEngine(rawValue: raw) { engine = value }
-    }
-
-    @objc private func openAccessibility() {
-        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-    }
-
-    @objc private func clearHistory() {
-        let alert = NSAlert()
-        alert.messageText = "Clear history?"
-        alert.informativeText = "This deletes every saved dictation."
-        alert.addButton(withTitle: "Clear")
-        alert.addButton(withTitle: "Cancel")
-        alert.buttons.first?.hasDestructiveAction = true
-        NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { history.clear() }
-    }
-
-    @objc private func toggleLogin() {
-        let service = SMAppService.mainApp
-        if service.status == .enabled { try? service.unregister() } else { try? service.register() }
-        rebuildMenu()
-    }
-}
-
-extension AppDelegate: NSMenuDelegate {
-    nonisolated func menuWillOpen(_ menu: NSMenu) {
-        MainActor.assumeIsolated { rebuildMenuIfNeeded(menu) }
-    }
-
-    private func rebuildMenuIfNeeded(_ menu: NSMenu) {
-        // Refresh permission/login state without replacing the menu that is opening.
-        let needsAX = !AXIsProcessTrusted()
-        let hasAXItem = menu.items.contains { $0.action == #selector(openAccessibility) }
-        if needsAX != hasAXItem { DispatchQueue.main.async { self.rebuildMenu() } }
-    }
-}
-
-private extension String {
-    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
-}
-
-private extension NSMenu {
-    func addItem(disabled title: String) {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        addItem(item)
+    private var settingsActions: SettingsActions {
+        SettingsActions(
+            setHoldKey: { [weak self] key in
+                guard let self, key != .none || shortcuts.combo != nil else { return }
+                shortcuts.holdKey = key
+                hotkeys.holdKey = key
+            },
+            setCombo: { [weak self] combo in
+                guard let self, hotkeys.register(combo) else { return false }
+                shortcuts.combo = combo
+                return true
+            },
+            clearCombo: { [weak self] in
+                guard let self, shortcuts.holdKey != .none else { return }
+                hotkeys.register(nil)
+                shortcuts.combo = nil
+            },
+            recordingChanged: { [weak self] listening in
+                guard let self else { return }
+                if listening {
+                    cancel()
+                    hotkeys.paused = true
+                    hotkeys.register(nil)   // so the current combination can be pressed and recorded
+                } else {
+                    hotkeys.register(shortcuts.combo)
+                    hotkeys.paused = false
+                }
+            },
+            clearHistory: { [weak self] in self?.history.clear() },
+            openAccessibility: {
+                AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+            },
+            quit: { NSApp.terminate(nil) }
+        )
     }
 }

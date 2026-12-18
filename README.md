@@ -47,7 +47,7 @@ cd murmur
 
 Run it again after any code change. It stops the running copy first.
 
-To start Murmur automatically, right-click the menu bar icon and turn on **Open at Login**.
+To start Murmur automatically, turn on **Open at login** in Settings.
 
 ## Permissions
 
@@ -64,19 +64,14 @@ The first time you use it, macOS also downloads the on-device speech model for y
 
 ## Settings
 
-Right-click the menu bar icon, or use the gear in the history panel:
+Click the gear in the history panel, or right-click the menu bar icon. Settings open in the same panel:
 
 - **Shortcut**
-  - **Single key:** a modifier tapped on its own: right ⌥ (default), right ⌘, right ⌃, right ⇧, fn/🌐, or none. If you use fn, set System Settings → Keyboard → "Press 🌐 key to" to **Do Nothing**.
-  - **Key combination:** ⌃⌥Space by default. **Change…** opens a small window that records the next combination you press. It needs ⌘, ⌃ or ⌥, or an F-key. You can also turn it off.
+  - **Key:** a modifier tapped on its own: right ⌥ (default), right ⌘, right ⌃, right ⇧, fn/🌐, or none. If you use fn, set System Settings → Keyboard → "Press 🌐 key to" to **Do Nothing**.
+  - **Combination:** ⌃⌥Space by default. Click it, then press the new combination; Esc stops listening. It needs ⌘, ⌃ or ⌥, or an F-key. The ⓧ button removes it.
   - At least one of the two always stays on.
-- **Clean up transcript with**
-  - **Off:** raw transcript, the fastest.
-  - **Claude Haiku:** about 2 seconds, the default.
-  - **Codex:** about 8 seconds.
-- **Grant Accessibility Access…** (shown only while the permission is missing)
-- **Open at Login**
-- **Quit**
+- **Clean up:** Off (raw transcript, the fastest), Claude Haiku (about 2 seconds, the default) or Codex (about 8 seconds).
+- **General:** Open at login, Grant Accessibility (shown only while the permission is missing), Clear History (asks first), and Quit.
 
 If the chosen CLI isn't installed, fails or takes too long, Murmur pastes the raw transcript instead.
 
@@ -94,13 +89,14 @@ If the chosen CLI isn't installed, fails or takes too long, Murmur pastes the ra
 | File | What it does |
 |---|---|
 | `Hotkeys.swift` | Watches modifier keys system-wide for the single key tapped on its own. It tells right and left keys apart using the device-specific modifier bits. The single key fires on release, and only after a quick tap (under 0.6 s) with no other key or click in between, so ⌥E or ⌘-click never start a recording. The key combination is registered as a regular hotkey and fires on press. Each trigger toggles: the first starts recording, the next stops it. |
-| `Shortcut.swift` | The shortcut settings (saved in UserDefaults) and the window that records a new key combination. |
+| `Shortcut.swift` | The shortcut settings, saved in UserDefaults. |
+| `Settings.swift` | The settings page, including the inline key-combination recorder. |
 | `Transcriber.swift` | Starts `AVAudioEngine` and converts each chunk of mic audio to the format the speech model wants (16 kHz mono). It streams the audio into `SpeechAnalyzer` with a `SpeechTranscriber`. The mic starts before the analyzer, so your first words aren't lost. It also reports loudness for the waveform. |
 | `Cleanup.swift` | Runs `claude -p --model haiku` or `codex exec` in the background, with strict instructions to clean up and never respond. Your MCP servers, hooks, tools and settings are turned off for this call to keep it fast. Short dictations (two words or fewer) skip cleanup. |
 | `Inserter.swift` | Asks the Accessibility API what's focused in the frontmost app: a text field or area, web content you can type into, or an Electron app (which it asks to expose its UI). Terminals always count as typeable. To paste, it saves your clipboard, puts the text on it, sends ⌘V, then restores the clipboard. It also marks the text as transient so clipboard managers skip it. |
 | `Overlay.swift` | The floating pill: a click-through window on every desktop, bottom center of the screen your mouse is on. |
-| `History.swift`, `HistoryPanel.swift` | The 7-day history, saved to `~/Library/Application Support/Murmur/history.json`, and the panel under the menu bar icon. |
-| `App.swift` | Toggles between states on each shortcut press (idle → recording → processing), builds the menu, and refuses to run a second copy, which would paste everything twice. |
+| `History.swift`, `HistoryPanel.swift` | The 7-day history, saved to `~/Library/Application Support/Murmur/history.json`, and the panel under the menu bar icon that holds the history and settings pages. |
+| `App.swift` | Toggles between states on each shortcut press (idle → recording → processing), applies setting changes, and refuses to run a second copy, which would paste everything twice. |
 | `Icon/fit.swift` | Fits icon artwork to the exact macOS rounded-square shape, so macOS 26 shows it full size instead of shrinking it into a gray tile: `swift Icon/fit.swift artwork.png Icon/icon-1024.png`. |
 
 ## Privacy
