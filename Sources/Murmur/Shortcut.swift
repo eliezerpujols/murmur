@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-/// A modifier key that starts dictation when pressed on its own.
+/// A modifier key that toggles dictation when tapped on its own.
 enum HoldKey: String, CaseIterable {
     case rightOption, rightCommand, rightControl, rightShift, fn, none
 
@@ -143,13 +143,6 @@ final class ShortcutSettings: ObservableObject {
             combo = .standard
         }
     }
-
-    /// e.g. "Hold right ⌥ to talk" or "Hold ⌃⌥Space to talk".
-    var hint: String {
-        if holdKey != .none { return "Hold \(holdKey.short) and talk." }
-        if let combo { return "Hold \(combo.display) and talk." }
-        return "Set a shortcut in Settings."
-    }
 }
 
 // MARK: - Recorder window
@@ -253,9 +246,9 @@ private struct RecorderView: View {
             .frame(maxWidth: .infinity, minHeight: 34)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
 
-            Text(model.error ?? "Esc cancels.")
-                .font(.system(size: 11))
-                .foregroundStyle(model.error == nil ? Color.secondary : Color.red)
+            if let error = model.error {
+                Text(error).font(.system(size: 11)).foregroundStyle(.red)
+            }
 
             HStack {
                 Button("Reset to ⌃⌥Space", action: onReset)

@@ -1,27 +1,27 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Two configurable triggers feeding the same press/release callbacks:
-/// - a modifier key pressed on its own, e.g. right ⌥ (needs Accessibility permission)
-/// - a key combination via Carbon, e.g. ⌃⌥Space (works without any permission)
+/// Two configurable triggers that each toggle dictation:
+/// - a modifier key tapped on its own, e.g. right ⌥ (needs Accessibility permission).
+///   It fires on release, and only for a quick tap with nothing else pressed, so ⌥E or ⌘-click never trigger it.
+/// - a key combination via Carbon, e.g. ⌃⌥Space (works without any permission). It fires on press.
 @MainActor
 final class Hotkeys {
-    var onPress: () -> Void = {}
-    var onRelease: () -> Void = {}
-    /// Another key was pressed while the hold key was down (it was a shortcut, not dictation).
-    var onChord: () -> Void = {}
-    var onEscape: () -> Void = {}
+    var onTrigger: () -> Void = {}
 
     var holdKey: HoldKey = .rightOption {
-        didSet { holdDown = false }
+        didSet { tapStartedAt = nil }
     }
     /// Ignore all triggers, e.g. while recording a new shortcut.
     var paused = false {
-        didSet { holdDown = false; carbonDown = false }
+        didSet { tapStartedAt = nil; carbonDown = false }
     }
 
+    /// A tap is a press and release shorter than this.
+    private let tapLimit: TimeInterval = 0.6
     private var monitors: [Any] = []
-    private var holdDown = false
+    /// When the single key went down, while it still could be a clean tap.
+    private var tapStartedAt: Date?
     private var carbonDown = false
     private var hotKeyRef: EventHotKeyRef?
     private var handlerInstalled = false
@@ -65,7 +65,7 @@ final class Hotkeys {
 
     private func installMonitors() {
         guard monitors.isEmpty else { return }
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown], handler: { [weak self] event in
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown], handler: { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
         }) { monitors.append(m) }
     }
@@ -73,29 +73,23 @@ final class Hotkeys {
     private func handle(_ event: NSEvent) {
         guard !paused else { return }
         switch event.type {
-        case .keyDown:
-            if event.keyCode == UInt16(kVK_Escape) { onEscape(); return }
-            if holdDown { onChord() }
         case .flagsChanged:
             guard holdKey != .none else { return }
             if event.keyCode == holdKey.keyCode {
-                let down = holdKey.isDown(event.modifierFlags)
-                let others = event.modifierFlags
-                    .intersection([.command, .control, .option, .shift, .function])
-                    .subtracting(holdKey.flag)
-                if down && !holdDown && others.isEmpty {
-                    holdDown = true
-                    onPress()
-                } else if !down && holdDown {
-                    holdDown = false
-                    onRelease()
+                if holdKey.isDown(event.modifierFlags) {
+                    let others = event.modifierFlags
+                        .intersection([.command, .control, .option, .shift, .function])
+                        .subtracting(holdKey.flag)
+                    tapStartedAt = others.isEmpty ? Date() : nil
+                } else if let start = tapStartedAt {
+                    tapStartedAt = nil
+                    if Date().timeIntervalSince(start) < tapLimit { onTrigger() }
                 }
-            } else if holdDown {
-                // Another modifier joined in: treat it as a shortcut, not dictation.
-                onChord()
+            } else {
+                tapStartedAt = nil   // another modifier joined in: a shortcut, not a tap
             }
         default:
-            break
+            tapStartedAt = nil       // a key or click while the key was down: a shortcut, not a tap
         }
     }
 
@@ -113,10 +107,9 @@ final class Hotkeys {
                     guard let hk = Hotkeys.shared, !hk.paused else { return }
                     if kind == UInt32(kEventHotKeyPressed), !hk.carbonDown {
                         hk.carbonDown = true
-                        hk.onPress()
-                    } else if kind == UInt32(kEventHotKeyReleased), hk.carbonDown {
+                        hk.onTrigger()
+                    } else if kind == UInt32(kEventHotKeyReleased) {
                         hk.carbonDown = false
-                        hk.onRelease()
                     }
                 }
             }

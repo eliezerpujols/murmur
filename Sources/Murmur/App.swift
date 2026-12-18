@@ -14,18 +14,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let recorder = ShortcutRecorder()
     private var statusItem: NSStatusItem!
     private var settingsMenu = NSMenu()
-    private lazy var historyPanel = HistoryPanel(store: history, shortcuts: shortcuts) { [weak self] in
+    private lazy var historyPanel = HistoryPanel(store: history) { [weak self] in
         self?.showSettingsFromPanel()
     }
 
     private var phase: Phase = .idle
     private var session = 0
-    private var pressedAt = Date()
-    private var pressStartedRecording = false
-    private var stopOnRelease = false
-
-    /// Holding the key longer than this is push-to-talk; a shorter tap toggles.
-    private let holdThreshold: TimeInterval = 0.35
 
     private var engine: CleanupEngine {
         get { CleanupEngine(rawValue: UserDefaults.standard.string(forKey: "cleanup") ?? "") ?? .claude }
@@ -58,10 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.recordCombo() }
         }
 
-        hotkeys.onPress = { [weak self] in self?.keyDown() }
-        hotkeys.onRelease = { [weak self] in self?.keyUp() }
-        hotkeys.onChord = { [weak self] in self?.chord() }
-        hotkeys.onEscape = { [weak self] in self?.cancel() }
+        hotkeys.onTrigger = { [weak self] in self?.toggle() }
         hotkeys.holdKey = shortcuts.holdKey
         if !hotkeys.start(combo: shortcuts.combo) { shortcuts.combo = nil; rebuildMenu() }
 
@@ -98,38 +89,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Key handling (hold = push-to-talk, tap = toggle)
+    // MARK: - Shortcut: press once to start, again to stop
 
-    private func keyDown() {
-        pressedAt = Date()
+    private func toggle() {
         switch phase {
-        case .idle:
-            pressStartedRecording = true
-            stopOnRelease = false
-            startRecording()
-        case .recording:
-            pressStartedRecording = false
-            stopOnRelease = true
-        case .processing:
-            break
-        }
-    }
-
-    private func keyUp() {
-        if stopOnRelease {
-            stopOnRelease = false
-            stopRecording()
-        } else if pressStartedRecording {
-            pressStartedRecording = false
-            if Date().timeIntervalSince(pressedAt) >= holdThreshold { stopRecording() }
-        }
-    }
-
-    private func chord() {
-        // Right Option was used as a modifier (e.g. ⌥E), not for dictation.
-        if pressStartedRecording, phase == .recording {
-            pressStartedRecording = false
-            cancel()
+        case .idle: startRecording()
+        case .recording: stopRecording()
+        case .processing: break
         }
     }
 
@@ -179,8 +145,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func cancel() {
         guard phase != .idle else { return }
         session += 1
-        pressStartedRecording = false
-        stopOnRelease = false
         transcriber.cancel()
         phase = .idle
         overlay.hide()
@@ -191,7 +155,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func rebuildMenu() {
         let menu = NSMenu()
         menu.addItem(disabled: shortcutSummary)
-        menu.addItem(disabled: "Hold to talk, tap to toggle · Esc cancels")
         menu.addItem(.separator())
 
         let shortcutItem = NSMenuItem(title: "Shortcut", action: nil, keyEquivalent: "")
@@ -273,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func shortcutMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(disabled: "Hold-to-talk key")
+        menu.addItem(disabled: "Single key")
         for key in HoldKey.allCases {
             let item = NSMenuItem(title: key.title, action: #selector(pickHoldKey(_:)), keyEquivalent: "")
             item.target = self
