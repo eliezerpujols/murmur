@@ -135,10 +135,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let dictate = item(phase == .recording ? "Stop Dictation" : "Start Dictation",
                            symbol: phase == .recording ? "stop.circle" : "mic",
                            action: #selector(dictateFromMenu))
-        if let combo = shortcuts.combo, let key = combo.menuKey {
-            dictate.keyEquivalent = key.key
-            dictate.keyEquivalentModifierMask = key.modifiers
-        }
         dictate.isEnabled = phase != .processing
         menu.addItem(dictate)
         menu.addItem(.separator())

@@ -144,31 +144,3 @@ final class ShortcutSettings: ObservableObject {
         }
     }
 }
-
-extension KeyCombo {
-    /// The key equivalent and modifiers that display this combination in a menu, when it can be shown.
-    var menuKey: (key: String, modifiers: NSEvent.ModifierFlags)? {
-        var mods: NSEvent.ModifierFlags = []
-        if carbonModifiers & UInt32(controlKey) != 0 { mods.insert(.control) }
-        if carbonModifiers & UInt32(optionKey) != 0 { mods.insert(.option) }
-        if carbonModifiers & UInt32(shiftKey) != 0 { mods.insert(.shift) }
-        if carbonModifiers & UInt32(cmdKey) != 0 { mods.insert(.command) }
-
-        let code = Int(keyCode)
-        var scalar: Int? = [
-            kVK_Space: 0x20, kVK_Return: 0x0D, kVK_Tab: 0x09, kVK_Delete: 0x08, kVK_Escape: 0x1B,
-            kVK_ForwardDelete: NSDeleteFunctionKey, kVK_LeftArrow: NSLeftArrowFunctionKey,
-            kVK_RightArrow: NSRightArrowFunctionKey, kVK_UpArrow: NSUpArrowFunctionKey,
-            kVK_DownArrow: NSDownArrowFunctionKey, kVK_Home: NSHomeFunctionKey, kVK_End: NSEndFunctionKey,
-            kVK_PageUp: NSPageUpFunctionKey, kVK_PageDown: NSPageDownFunctionKey,
-        ][code]
-        if scalar == nil, let name = Self.functionKeys[code], let n = Int(name.dropFirst()) {
-            scalar = NSF1FunctionKey + n - 1
-        }
-        if let scalar, let u = UnicodeScalar(scalar) { return (String(Character(u)), mods) }
-
-        let name = display.drop { "⌃⌥⇧⌘".contains($0) }
-        guard name.count == 1 else { return nil }
-        return (name.lowercased(), mods)
-    }
-}
