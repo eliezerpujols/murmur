@@ -47,7 +47,7 @@ cd murmur
 
 Run it again after any code change. It stops the running copy first.
 
-To start Murmur automatically, turn on **Open at login** in Settings (menu bar icon → Settings…, or ⌘, while the menu is open).
+To start Murmur automatically, turn on **Open at login** in Settings (menu bar icon → Settings…).
 
 ## Permissions
 
