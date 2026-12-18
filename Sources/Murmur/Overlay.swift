@@ -10,6 +10,8 @@ final class OverlayModel: ObservableObject {
     @Published var visible = false
     @Published var state: PillState = .listening
     @Published var bars: [CGFloat] = Array(repeating: 0, count: 6)
+    /// The pointer is over the pill while it's listening: show the stop button.
+    @Published var hovering = false
 }
 
 /// The black pill at the bottom center of the screen.
@@ -19,6 +21,13 @@ final class OverlayController {
     private let panel: NSPanel
     private var hideWork: DispatchWorkItem?
     private let weights: [CGFloat] = [0.55, 0.8, 1.0, 0.9, 0.7, 0.5]
+    private var hoverTimer: Timer?
+    /// Size of the pill while listening, and its gap from the bottom of the panel (see PillView).
+    private let pillSize = NSSize(width: 72, height: 30)
+    private let pillBottom: CGFloat = 18
+
+    /// Called when the stop button on the pill is clicked.
+    var onStop: (() -> Void)?
 
     init() {
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 220, height: 80),
@@ -35,6 +44,10 @@ final class OverlayController {
         let host = NSHostingView(rootView: PillView(model: model))
         host.frame = panel.contentView!.bounds
         host.autoresizingMask = [.width, .height]
+        let click = ClickView(frame: panel.contentView!.bounds)
+        click.autoresizingMask = [.width, .height]
+        click.onClick = { [weak self] in self?.stopClicked() }
+        host.addSubview(click)
         panel.contentView = host
     }
 
@@ -47,10 +60,12 @@ final class OverlayController {
             panel.orderFrontRegardless()
             withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) { model.visible = true }
         }
+        updateHoverTracking()
     }
 
     func set(_ state: PillState) {
         withAnimation(.easeInOut(duration: 0.18)) { model.state = state }
+        updateHoverTracking()
     }
 
     func flash(_ state: PillState, for seconds: Double = 1.2) {
@@ -74,6 +89,7 @@ final class OverlayController {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             withAnimation(.easeIn(duration: 0.16)) { self.model.visible = false }
+            self.updateHoverTracking()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
                 guard let self, !self.model.visible else { return }
                 self.panel.orderOut(nil)
@@ -81,6 +97,44 @@ final class OverlayController {
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    // MARK: - Stop button on hover
+
+    /// While listening, watch the pointer: over the pill, show the stop button and take clicks;
+    /// anywhere else, let clicks pass through to the windows underneath.
+    private func updateHoverTracking() {
+        let listening = model.visible && model.state == .listening
+        if listening, hoverTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.checkHover() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            hoverTimer = timer
+            checkHover()
+        } else if !listening {
+            hoverTimer?.invalidate()
+            hoverTimer = nil
+            setHovering(false)
+        }
+    }
+
+    private func checkHover() {
+        let f = panel.frame
+        let pill = NSRect(x: f.midX - pillSize.width / 2, y: f.minY + pillBottom,
+                          width: pillSize.width, height: pillSize.height)
+        setHovering(NSMouseInRect(NSEvent.mouseLocation, pill.insetBy(dx: -4, dy: -4), false))
+    }
+
+    private func setHovering(_ on: Bool) {
+        panel.ignoresMouseEvents = !on
+        guard model.hovering != on else { return }
+        withAnimation(.easeInOut(duration: 0.2)) { model.hovering = on }
+    }
+
+    private func stopClicked() {
+        guard model.hovering, model.state == .listening else { return }
+        onStop?()
     }
 
     private func position() {
@@ -133,12 +187,22 @@ struct PillView: View {
     @ViewBuilder private var content: some View {
         switch model.state {
         case .listening:
-            HStack(spacing: 3) {
-                ForEach(model.bars.indices, id: \.self) { i in
-                    Capsule()
-                        .fill(Color.white)
-                        .frame(width: 2.5, height: 3.5 + model.bars[i] * 13)
+            ZStack {
+                HStack(spacing: 3) {
+                    ForEach(model.bars.indices, id: \.self) { i in
+                        Capsule()
+                            .fill(Color.white)
+                            .frame(width: 2.5, height: 3.5 + model.bars[i] * 13)
+                    }
                 }
+                .opacity(model.hovering ? 0 : 1)
+                .blur(radius: model.hovering ? 3 : 0)
+                .scaleEffect(model.hovering ? 0.7 : 1)
+
+                StopIcon()
+                    .opacity(model.hovering ? 1 : 0)
+                    .blur(radius: model.hovering ? 0 : 3)
+                    .scaleEffect(model.hovering ? 1 : 0.6)
             }
         case .processing:
             Spinner()
@@ -153,6 +217,35 @@ struct PillView: View {
                 .lineLimit(1)
         }
     }
+}
+
+/// Hugeicons "Stop", filled (Resources/MenuIcons/pill-stop.svg).
+private struct StopIcon: View {
+    private static let image: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "pill-stop", withExtension: "svg"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        image.isTemplate = true
+        return image
+    }()
+
+    var body: some View {
+        if let image = Self.image {
+            Image(nsImage: image)
+                .resizable()
+                .renderingMode(.template)
+                .foregroundStyle(.white)
+                .frame(width: 15, height: 15)
+        } else {
+            RoundedRectangle(cornerRadius: 3).fill(.white).frame(width: 11, height: 11)
+        }
+    }
+}
+
+/// Takes clicks on the pill without activating Murmur, so the app you're typing in keeps focus.
+private final class ClickView: NSView {
+    var onClick: (() -> Void)?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { onClick?() }
 }
 
 struct Spinner: View {

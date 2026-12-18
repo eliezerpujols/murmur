@@ -12,7 +12,7 @@ Murmur is a small menu bar app. It transcribes your speech **on your Mac** with 
 
 ## What it does
 
-- **Tap right ⌥ (Option)** to start recording, and tap it again to stop. No need to hold it.
+- **Tap right ⌥ (Option)** to start recording, and tap it again to stop. No need to hold it. You can also hover over the pill and click its stop button.
 - **⌃⌥Space** does the same, as a fallback.
 - You can change both shortcuts in Settings (see [Settings](#settings)).
 - While you talk, a small black pill at the bottom of the screen shows a live waveform. It shows a spinner while Murmur works on the text.

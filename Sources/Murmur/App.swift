@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         hotkeys.onTrigger = { [weak self] in self?.toggle() }
+        overlay.onStop = { [weak self] in self?.stopRecording() }
         hotkeys.holdKey = shortcuts.holdKey
         if !hotkeys.start(combo: shortcuts.combo) { shortcuts.combo = nil }
 
