@@ -111,3 +111,7 @@ If the chosen CLI isn't installed, fails or takes too long, Murmur pastes the ra
 - **Right ⌥ does nothing:** Accessibility isn't granted, or it was granted to an older build. Toggle Murmur off and on in Privacy & Security → Accessibility.
 - **It copies instead of pasting in an app:** that app doesn't report its text field to the Accessibility API. Add its bundle ID to `Inserter.terminals` to always paste there.
 - **The menu bar icon is missing:** on Macs with a notch, macOS hides icons that don't fit. ⌘-drag other icons out of the way.
+
+## Credits
+
+Menu icons are from [Hugeicons](https://hugeicons.com) (stroke rounded, free set, MIT license), in `Resources/MenuIcons`.

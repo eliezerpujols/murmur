@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.removeAllItems()
 
         let dictate = item(phase == .recording ? "Stop Dictation" : "Start Dictation",
-                           symbol: phase == .recording ? "stop.circle" : "mic",
+                           icon: phase == .recording ? "stop" : "mic",
                            action: #selector(dictateFromMenu))
         dictate.isEnabled = phase != .processing
         menu.addItem(dictate)
@@ -148,15 +148,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for entry in recent { addEntry(entry, to: menu) }
         }
 
-        let historyItem = item("History", symbol: "clock.arrow.circlepath", action: nil)
+        let historyItem = item("History", icon: "history", action: nil)
         historyItem.submenu = historyMenu()
         menu.addItem(historyItem)
         menu.addItem(.separator())
 
-        menu.addItem(item("About Murmur", action: #selector(showAbout)))
-        menu.addItem(item("Settings…", action: #selector(openSettings)))
+        menu.addItem(item("About Murmur", icon: "about", action: #selector(showAbout)))
+        menu.addItem(item("Settings…", icon: "settings", action: #selector(openSettings)))
         menu.addItem(.separator())
-        menu.addItem(item("Quit Murmur", action: #selector(quit)))
+        menu.addItem(item("Quit Murmur", icon: "quit", action: #selector(quit)))
     }
 
     private func historyMenu() -> NSMenu {
@@ -183,14 +183,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// One dictation: click copies it; holding ⌥ turns it into Delete.
     private func addEntry(_ entry: HistoryEntry, to menu: NSMenu) {
         let title = preview(entry.text)
-        let copy = item(title, symbol: "text.alignleft", action: #selector(copyEntry(_:)))
+        let copy = item(title, icon: "entry", action: #selector(copyEntry(_:)))
         copy.subtitle = entry.date.formatted(date: .omitted, time: .shortened)
         copy.representedObject = entry.id
         copy.toolTip = entry.text
         menu.addItem(copy)
 
         // Hidden until ⌥ is held, but the menu is still sized to fit it: keep it no wider than the row it replaces.
-        let delete = item("Delete", symbol: "trash", action: #selector(deleteEntry(_:)))
+        let delete = item("Delete", icon: "delete", action: #selector(deleteEntry(_:)))
         delete.subtitle = title
         delete.representedObject = entry.id
         delete.keyEquivalentModifierMask = .option
@@ -198,11 +198,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(delete)
     }
 
-    private func item(_ title: String, symbol: String? = nil, action: Selector?, key: String = "") -> NSMenuItem {
+    private func item(_ title: String, icon: String? = nil, action: Selector?, key: String = "") -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = self
-        if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+        if let icon { item.image = Self.menuIcon(icon) }
         return item
+    }
+
+    /// A Hugeicons stroke-rounded icon (Resources/MenuIcons), tinted like a system symbol.
+    private static var icons: [String: NSImage] = [:]
+    private static func menuIcon(_ name: String) -> NSImage? {
+        if let cached = icons[name] { return cached }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "svg"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        image.size = NSSize(width: 16, height: 16)
+        image.isTemplate = true
+        icons[name] = image
+        return image
     }
 
     private func preview(_ text: String) -> String {
