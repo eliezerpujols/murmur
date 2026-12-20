@@ -49,6 +49,31 @@ final class OverlayController {
         click.onClick = { [weak self] in self?.stopClicked() }
         host.addSubview(click)
         panel.contentView = host
+
+        // Follow the user to another desktop or screen while the pill is showing.
+        let follow: (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated { self?.followActiveSpace() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main, using: follow)
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main, using: follow)
+    }
+
+    /// The panel joins every desktop, but after desktops are rebuilt (a display was plugged in or
+    /// removed) a window can stay attached to one of them only. Put it back on the current one.
+    private func bringToActiveSpace() {
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        if !panel.isOnActiveSpace {
+            panel.orderOut(nil)
+        }
+        panel.orderFrontRegardless()
+    }
+
+    private func followActiveSpace() {
+        guard model.visible else { return }
+        position()
+        bringToActiveSpace()
     }
 
     func show(_ state: PillState) {
@@ -57,7 +82,7 @@ final class OverlayController {
         model.bars = Array(repeating: 0, count: weights.count)
         if !model.visible {
             position()
-            panel.orderFrontRegardless()
+            bringToActiveSpace()
             withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) { model.visible = true }
         }
         updateHoverTracking()
